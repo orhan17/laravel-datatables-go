@@ -259,6 +259,10 @@ The package's own tests run against SQLite with `go test -race ./...`.
 - **Nested raw columns:** a raw key also leaves the strings nested under it unescaped.
 - **Not ported:** relationship columns such as `posts.author.name` resolved through eager loads (declare the joined column with `Column` instead), Scout search, SearchPanes, ColumnControl, the array mode of `make(false)`, the `addColumn` position argument, `editOnlySelectedColumns`, `orderColumn` with a raw SQL string (use a function), the `limit` callback, the debug output of queries and input, Fractal transformers, the paginator and API resource engines, and the separate html builder and buttons and export plugins. The Oracle and Firebird specifics don't apply, since Laravel Go supports PostgreSQL, MySQL, MariaDB, and SQLite.
 
+## Contributing
+
+Contributions are welcome, from bug reports to the features of the Laravel package that aren't ported yet. If you use the package and miss something, open an issue or send a pull request. [CONTRIBUTING.md](CONTRIBUTING.md) explains how to run the checks.
+
 ## License
 
 MIT. See [LICENSE.md](LICENSE.md).
