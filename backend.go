@@ -168,23 +168,36 @@ func condition[Q any](dialect db.Dialect, c clause[Q], s SearchConfig) (string, 
 		column = "cast(" + column + " as text)"
 	}
 
+	mysql := dialect == db.MySQL || dialect == db.MariaDB
 	if c.regex {
+		// The case is a flag of the pattern, since lowercasing the pattern
+		// would change escapes such as \D into \d. MySQL and MariaDB match
+		// as the column's collation says unless the flag says otherwise,
+		// and their default collations ignore the case.
 		switch {
 		case dialect == db.Postgres && s.CaseInsensitive:
 			return column + " ~* ?", c.keyword
 		case dialect == db.Postgres:
 			return column + " ~ ?", c.keyword
 		case s.CaseInsensitive:
-			return "lower(" + column + ") regexp ?", strings.ToLower(c.keyword)
+			return column + " regexp ?", "(?i)" + c.keyword
+		case mysql:
+			return column + " regexp ?", "(?-i)" + c.keyword
 		}
 		return column + " regexp ?", c.keyword
 	}
 
-	if s.CaseInsensitive {
+	pattern := "?"
+	switch {
+	case s.CaseInsensitive:
 		column = "lower(" + column + ")"
+	case mysql:
+		// The default collations of MySQL and MariaDB ignore the case and
+		// accents, so a search that keeps the case compares the bytes.
+		column, pattern = "cast("+column+" as binary)", "cast(? as binary)"
 	}
 
-	return column + " like ? escape '" + likeEscape + "'", likePattern(c.keyword, s)
+	return column + " like " + pattern + " escape '" + likeEscape + "'", likePattern(c.keyword, s)
 }
 
 // likePattern returns the like pattern that matches keyword as the search

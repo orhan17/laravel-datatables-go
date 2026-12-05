@@ -20,13 +20,16 @@ func TestConditionWritesTheSearchForEachDatabase(t *testing.T) {
 	}{
 		{db.SQLite, clause[any]{column: "posts.title", keyword: "A%b"}, insensitive, `lower("posts"."title") like ? escape '!'`, "%a!%b%"},
 		{db.MySQL, clause[any]{column: "title", keyword: "A_b"}, insensitive, "lower(`title`) like ? escape '!'", "%a!_b%"},
-		{db.MariaDB, clause[any]{column: "title", keyword: "A!"}, sensitive, "`title` like ? escape '!'", "%A!!%"},
+		{db.MariaDB, clause[any]{column: "title", keyword: "A!"}, sensitive, "cast(`title` as binary) like cast(? as binary) escape '!'", "%A!!%"},
+		{db.SQLite, clause[any]{column: "title", keyword: "A"}, sensitive, `"title" like ? escape '!'`, "%A%"},
 		{db.Postgres, clause[any]{column: "votes", keyword: "A"}, insensitive, `lower(cast("votes" as text)) like ? escape '!'`, "%a%"},
 		{db.Postgres, clause[any]{column: "votes", keyword: "A"}, sensitive, `cast("votes" as text) like ? escape '!'`, "%A%"},
 		{db.Postgres, clause[any]{column: "title", keyword: "^A", regex: true}, insensitive, `cast("title" as text) ~* ?`, "^A"},
 		{db.Postgres, clause[any]{column: "title", keyword: "^A", regex: true}, sensitive, `cast("title" as text) ~ ?`, "^A"},
-		{db.MySQL, clause[any]{column: "title", keyword: "^A", regex: true}, insensitive, "lower(`title`) regexp ?", "^a"},
-		{db.MySQL, clause[any]{column: "title", keyword: "^A", regex: true}, sensitive, "`title` regexp ?", "^A"},
+		{db.MySQL, clause[any]{column: "title", keyword: `^A\D`, regex: true}, insensitive, "`title` regexp ?", `(?i)^A\D`},
+		{db.MariaDB, clause[any]{column: "title", keyword: "^A", regex: true}, sensitive, "`title` regexp ?", "(?-i)^A"},
+		{db.SQLite, clause[any]{column: "title", keyword: "^A", regex: true}, insensitive, `"title" regexp ?`, "(?i)^A"},
+		{db.SQLite, clause[any]{column: "title", keyword: "^A", regex: true}, sensitive, `"title" regexp ?`, "^A"},
 	}
 	for _, c := range cases {
 		sql, argument := condition(c.dialect, c.clause, c.search)

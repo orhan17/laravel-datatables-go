@@ -71,6 +71,14 @@ func TestCaseSensitiveRegexSearches(t *testing.T) {
 	assertTitles(t, get(t, client, with(params("title"), "columns[0][search][value]", "^A", "columns[0][search][regex]", "true")), "Abc")
 }
 
+func TestACaseInsensitiveRegexKeepsItsEscapes(t *testing.T) {
+	client := newApp(t, posts, laraveltestEnv("DATATABLES_SEARCH_REGEX", "true"))
+	insert(t, client, "posts", db.Values{"title": "a1"}, db.Values{"title": "AB"})
+
+	// Lowercasing the pattern would turn \D, not a digit, into \d, a digit.
+	assertTitles(t, get(t, client, with(params("title"), "columns[0][search][value]", `^a\D$`, "columns[0][search][regex]", "true")), "AB")
+}
+
 func TestTheSearchSettingsComeFromTheEnvironment(t *testing.T) {
 	client := newApp(t, posts,
 		laraveltestEnv("DATATABLES_SEARCH_SMART", "false"),

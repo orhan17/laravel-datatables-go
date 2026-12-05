@@ -111,7 +111,7 @@ The global search, `search[value]`, keeps the rows where any searchable column c
 | --- | --- | --- | --- |
 | `Search.Smart` | `DATATABLES_SEARCH_SMART` | on | `LIKE '%value%'`; off matches the whole value |
 | `Search.MultiTerm` | `DATATABLES_SEARCH_MULTI_TERM` | on | Every word of the global search must match |
-| `Search.CaseInsensitive` | `DATATABLES_SEARCH_CASE_INSENSITIVE` | on | `lower(column) LIKE lower(value)` |
+| `Search.CaseInsensitive` | `DATATABLES_SEARCH_CASE_INSENSITIVE` | on | `lower(column) LIKE lower(value)`; off, MySQL and MariaDB compare the bytes, since their default collations ignore case and accents |
 | `Search.UseWildcards` | `DATATABLES_SEARCH_USE_WILDCARDS` | off | `LIKE '%v%a%l%u%e%'` |
 | `Search.StartsWith` | `DATATABLES_SEARCH_STARTS_WITH` | off | `LIKE 'value%'` |
 | `Search.Regex` | `DATATABLES_SEARCH_REGEX` | off | Honors `search[regex]=true` |
@@ -125,7 +125,7 @@ A table changes them for itself with `Smart`, `MultiTerm`, `StartsWithSearch`, o
 datatables.Query[Post](q).StartsWithSearch(true).MultiTerm(false)
 ```
 
-Regular expression searches are off unless you turn them on, because a pattern from the browser can keep the database busy. On, they use `REGEXP` on MySQL and MariaDB, `~*` on PostgreSQL, and Go's `regexp` for slices. SQLite has no `regexp` function of its own, so register one with `modernc.org/sqlite` if you need it there.
+Regular expression searches are off unless you turn them on, because a pattern from the browser can keep the database busy. On, they use `REGEXP` on MySQL and MariaDB, `~*` on PostgreSQL, and Go's `regexp` for slices. SQLite has no `regexp` function of its own, so register one with `modernc.org/sqlite` if you need it there. The case is a flag at the start of the pattern, `(?i)` or `(?-i)` on MySQL and MariaDB, so a function you register must understand it, as Go's `regexp` does.
 
 To search a column your own way, such as an added column or an expression, use `FilterColumn`. It receives the search value as the browser sent it, and in the global search its conditions are joined to the other columns' with `or`:
 
