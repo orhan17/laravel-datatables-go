@@ -49,7 +49,7 @@ func TestAddedColumnsCantBeSearchedOrSortedByDefault(t *testing.T) {
 	res := get(t, client, with(params("title"), "search[value]", "zzz", "order[0][column]", "0", "order[0][dir]", "asc"))
 
 	assertCounts(t, res, 2, 2)
-	if res.Data[0]["id"] != float64(1) {
+	if res.Data[0]["id"] != float64(idOf(t, client, "posts", "title", "b")) {
 		t.Fatalf("got %v first, want post 1, unsorted", res.Data[0])
 	}
 }
@@ -62,7 +62,7 @@ func TestOnlyKeepsTheNamedKeysAndTheRowKeys(t *testing.T) {
 
 	client.Get("/table?" + params("title").Encode()).AssertOK().AssertExactJSON(map[string]any{
 		"draw": 1, "recordsTotal": 1, "recordsFiltered": 1,
-		"data": []any{map[string]any{"title": "a", "missing": nil, "nested": map[string]any{"key": nil}, "DT_RowId": 1}},
+		"data": []any{map[string]any{"title": "a", "missing": nil, "nested": map[string]any{"key": nil}, "DT_RowId": idOf(t, client, "posts", "title", "a")}},
 	})
 }
 
@@ -85,7 +85,7 @@ func TestTheIndexColumnCanBeEditedAndRenamed(t *testing.T) {
 	}))
 	seedPosts(t, client, 1)
 
-	client.Get("/table?"+params("title").Encode()).AssertOK().AssertJSONPath("data.0.n", "#1").AssertJSONMissingPath("data.0.DT_RowIndex")
+	client.Get("/table?"+params("title").Encode()).AssertOK().AssertJSONPath("data.0.n", fmt.Sprintf("#%d", idOf(t, client, "posts", "title", "Post 1"))).AssertJSONMissingPath("data.0.DT_RowIndex")
 
 	plain := newApp(t, table(func(t *datatables.DataTable[Post, *db.Query]) {
 		t.EditColumn("DT_RowIndex", func(p Post) any { return "edited" })
@@ -181,7 +181,7 @@ func TestRowIDClassDataAndAttributes(t *testing.T) {
 		"draw": 1, "recordsTotal": 1, "recordsFiltered": 1,
 		"data": []any{map[string]any{
 			"title":       "a",
-			"DT_RowId":    1,
+			"DT_RowId":    idOf(t, client, "posts", "title", "a"),
 			"DT_RowClass": "highlight",
 			"DT_RowData":  map[string]any{"votes": 7, "title": "a"},
 			"DT_RowAttr":  map[string]any{"data-x": "&lt;x&gt;", "align": "center"},
@@ -197,7 +197,7 @@ func TestRowValuesFromFunctionsAndEmptyColumns(t *testing.T) {
 	}))
 	insert(t, client, "posts", db.Values{"title": "a", "votes": 2})
 	client.Get("/table?"+params("title").Encode()).AssertOK().
-		AssertJSONPath("data.0.DT_RowId", "post-1").
+		AssertJSONPath("data.0.DT_RowId", fmt.Sprintf("post-%d", idOf(t, client, "posts", "title", "a"))).
 		AssertJSONPath("data.0.DT_RowClass", "votes-2")
 
 	// A key that is empty, zero, or "0" isn't used, so the template is.
@@ -250,7 +250,7 @@ func TestAFailingWithQueryFailsTheTable(t *testing.T) {
 
 func TestFilterAddsConditionsAndTurnsOffTheGlobalSearch(t *testing.T) {
 	onlyTwo := func(q *db.Query, req datatables.Request) *db.Query {
-		return q.WhereIn("id", []int{2, 3})
+		return q.WhereIn("votes", []int{2, 3})
 	}
 	client := newApp(t, table(func(t *datatables.DataTable[Post, *db.Query]) { t.Filter(onlyTwo, false) }))
 	seedPosts(t, client, 3)

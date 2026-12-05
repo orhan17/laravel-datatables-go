@@ -78,11 +78,13 @@ req, err := datatables.ParseRequest(r)
 res, err := datatables.Query[Post](db.Table("posts")).Result(ctx, req)
 ```
 
+The search and sort SQL is written for the connection `ctx` carries. For a query that runs on another connection with `On(conn)`, pass `conn.Context(ctx)`, so the SQL matches that connection's database.
+
 ### Which columns a request may use
 
 The browser names the columns it searches and sorts by, in `columns[i][name]`, or `columns[i][data]` without a name. A database table only accepts names it knows:
 
-- By default, the JSON keys of `T`'s fields, each standing for the field's column. A field with `json:"-"` can't be searched or sorted.
+- By default, the JSON keys of `T`'s fields, each standing for the field's column. A field with `json:"-"`, or a key that `RemoveColumn` removes or `Only` leaves out, can't be searched or sorted, so the filtered count can't tell its values.
 - Once you call `Columns` or `Column`, only the names you declare:
 
 ```go
@@ -97,7 +99,9 @@ datatables.Query[PostRow](q).
 
 A declared column must be a name or `table.name`. For an expression or a JSON path, use `FilterColumn` and `OrderColumn`.
 
-A name the table doesn't know, such as `title desc, (select ...)`, is left out of the search and the sort, and only a known name's column, quoted, reaches the SQL. Search values are always bound parameters. `password` and `remember_token` can't be used even when declared; change that list with `Blacklist` or `Config.Blacklist`. A slice table accepts any key of its rows unless you declare columns.
+The default columns are unqualified names, as `id` or `author`, so a query with a join needs declared columns: otherwise a column both tables have is ambiguous, and PostgreSQL and MySQL don't accept a select alias such as `author` in `WHERE`.
+
+A name the table doesn't know, such as `title desc, (select ...)`, is left out of the search and the sort, and only a known name's column, quoted, reaches the SQL. Search values are always bound parameters. `password` and `remember_token` can't be used even when declared, whether by the browser's name or by the database column, as in `users.password` or an alias of `password`; change that list with `Blacklist` or `Config.Blacklist`. A slice table accepts any key of its rows unless you declare columns.
 
 ### Searching
 
@@ -111,6 +115,9 @@ The global search, `search[value]`, keeps the rows where any searchable column c
 | `Search.UseWildcards` | `DATATABLES_SEARCH_USE_WILDCARDS` | off | `LIKE '%v%a%l%u%e%'` |
 | `Search.StartsWith` | `DATATABLES_SEARCH_STARTS_WITH` | off | `LIKE 'value%'` |
 | `Search.Regex` | `DATATABLES_SEARCH_REGEX` | off | Honors `search[regex]=true` |
+| `Search.MaxTerms` | `DATATABLES_SEARCH_MAX_TERMS` | 10 | The most words of a global search; the rest are ignored. `0` for no limit |
+
+Each word of the global search searches every searchable column, so `MaxTerms` keeps one request from building thousands of conditions. A column the request lists more than once is searched once.
 
 A table changes them for itself with `Smart`, `MultiTerm`, `StartsWithSearch`, or `Configure`:
 
@@ -173,7 +180,7 @@ datatables.Model(model.Query[Post]()).
 - `RemoveColumn` removes keys, and `Only` keeps only the keys you name.
 - `AddIndexColumn` adds the row's number, counted across pages, as `DT_RowIndex`, or the key in `DATATABLES_INDEX_COLUMN`.
 
-Every string in a row is HTML-escaped, nested ones too, so a title like `<script>` shows as text. `RawColumns` lists the keys you build HTML for yourself; never list a key that holds a user's text. `EscapeColumns` escapes only the keys you name instead, with `"*"` for every key.
+Every string in a row is HTML-escaped, nested ones too, so a title like `<script>` shows as text. That includes what your column functions return, whatever its Go type: a `*string`, a slice, a map, a struct, or a named string type. `RawColumns` lists the keys you build HTML for yourself; never list a key that holds a user's text. `EscapeColumns` escapes only the keys you name instead, with `"*"` for every key.
 
 ### Row attributes
 
@@ -242,13 +249,15 @@ v.Set("columns[0][data]", "title")
 client.Get("/posts/table?"+v.Encode()).AssertOK().AssertJSONPath("recordsFiltered", 1)
 ```
 
-The package's own tests run against SQLite with `go test -race ./...`.
+The package's own tests run against SQLite with `go test -race ./...`. To run them on PostgreSQL or MySQL, set `DATATABLES_TEST_DATABASE_URL`, such as `postgres://postgres:secret@localhost:5432/datatables?sslmode=disable`; CI runs them on all three.
 
 ## Differences from the Laravel package
 
 - **Allowed columns:** the Laravel package searches and sorts by any column the browser names unless it is blacklisted, and checks the name's characters. Here a database table only uses the columns of `T`'s fields or the ones you declare, so a browser can't sort by a column the response hides or name a column of a joined table you didn't mean to expose.
 - **Escaped search values:** `%`, `_`, and `!` in a search value match themselves, with `ESCAPE '!'`. The Laravel package passes them on as wildcards.
 - **Maximum length:** 1000 rows by default instead of no limit, and a request without `length` gets the maximum, not 10.
+- **Search words:** at most 10 words of a global search are used unless `MaxTerms` says otherwise, and a repeated column is searched once. PHP's `max_input_vars` bounds the Laravel package's requests; Go has no such limit.
+- **Escaping:** every string a column function returns is escaped, nested ones and those in pointers, slices, maps, structs, and named string types too, since each value is turned into its JSON first.
 - **Regex searches:** off unless turned on. When on, the global search honors `search[regex]` too, which the Laravel package's query engine ignores.
 - **Raw columns:** none by default. The Laravel package's config makes `action` raw.
 - **Content:** columns are Go functions of the row. Blade strings and views as column content are not ported, since Laravel Go views are Go templates.

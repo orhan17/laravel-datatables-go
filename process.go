@@ -36,25 +36,42 @@ func (d *DataTable[T, Q]) process(rows []T, start int, cfg Config) ([]map[string
 			return nil, err
 		}
 		for _, c := range d.appends {
-			data[c.name] = c.fn(row, data)
+			if data[c.name], err = plain(c.name, c.fn(row, data)); err != nil {
+				return nil, err
+			}
 		}
 		for _, c := range d.edits {
 			if !d.withIndex || c.name != cfg.IndexColumn {
-				set(data, c.name, c.fn(row, data))
+				value, err := plain(c.name, c.fn(row, data))
+				if err != nil {
+					return nil, err
+				}
+				set(data, c.name, value)
 			}
 		}
 
-		if value, ok := d.rowID.value(row, data); ok {
-			data[rowIDKey] = value
+		for _, v := range []struct {
+			key   string
+			value rowValue[T]
+		}{{rowIDKey, d.rowID}, {rowClassKey, d.rowClass}} {
+			value, ok, err := v.value.value(v.key, row, data)
+			if err != nil {
+				return nil, err
+			}
+			if ok {
+				data[v.key] = value
+			}
 		}
-		if value, ok := d.rowClass.value(row, data); ok {
-			data[rowClassKey] = value
-		}
-		if len(d.rowData) > 0 {
-			data[rowDataKey] = keyedValues(d.rowData, row)
-		}
-		if len(d.rowAttr) > 0 {
-			data[rowAttrKey] = keyedValues(d.rowAttr, row)
+		for _, v := range []struct {
+			key     string
+			entries []keyed[T]
+		}{{rowDataKey, d.rowData}, {rowAttrKey, d.rowAttr}} {
+			if len(v.entries) == 0 {
+				continue
+			}
+			if data[v.key], err = keyedValues(v.key, v.entries, row); err != nil {
+				return nil, err
+			}
 		}
 
 		if d.only != nil {
@@ -68,7 +85,9 @@ func (d *DataTable[T, Q]) process(rows []T, start int, cfg Config) ([]map[string
 			data[cfg.IndexColumn] = start + i + 1
 			for _, c := range d.edits {
 				if c.name == cfg.IndexColumn {
-					data[cfg.IndexColumn] = c.fn(row, data)
+					if data[cfg.IndexColumn], err = plain(c.name, c.fn(row, data)); err != nil {
+						return nil, err
+					}
 				}
 			}
 		}
@@ -80,29 +99,57 @@ func (d *DataTable[T, Q]) process(rows []T, start int, cfg Config) ([]map[string
 	return out, nil
 }
 
-// value returns the DT_RowId or DT_RowClass of a row, or false when it isn't
-// set.
-func (v rowValue[T]) value(row T, data map[string]any) (any, bool) {
+// value returns the DT_RowId or DT_RowClass of a row, which key names, or
+// false when it isn't set.
+func (v rowValue[T]) value(key string, row T, data map[string]any) (any, bool, error) {
 	switch {
 	case v.fn != nil:
-		return v.fn(row), true
+		value, err := plain(key, v.fn(row))
+		return value, err == nil, err
 	case v.template == "":
-		return nil, false
+		return nil, false, nil
 	}
 	if value := get(data, v.template); filled(value) {
-		return value, true
+		return value, true, nil
 	}
 
-	return v.template, true
+	return v.template, true, nil
 }
 
-func keyedValues[T any](entries []keyed[T], row T) map[string]any {
+func keyedValues[T any](name string, entries []keyed[T], row T) (map[string]any, error) {
 	out := make(map[string]any, len(entries))
 	for _, e := range entries {
-		out[e.key] = e.fn(row)
+		value, err := plain(name+"."+e.key, e.fn(row))
+		if err != nil {
+			return nil, err
+		}
+		out[e.key] = value
 	}
 
-	return out
+	return out, nil
+}
+
+// plain returns a value that a function of the table returned for key as
+// its JSON decodes, so that every string in it is a string escapeValue
+// sees, whatever its Go type: a *string, a []string, a struct, or a named
+// string type such as template.HTML.
+func plain(key string, value any) (any, error) {
+	switch value.(type) {
+	case nil, string, bool, int, int64, float64, json.Number:
+		return value, nil
+	}
+	encoded, err := jsonv2.Marshal(value)
+	if err != nil {
+		return nil, fmt.Errorf("datatables: encoding the value of %s as JSON: %w", key, err)
+	}
+	decoder := json.NewDecoder(bytes.NewReader(encoded))
+	decoder.UseNumber()
+	var out any
+	if err := decoder.Decode(&out); err != nil {
+		return nil, fmt.Errorf("datatables: decoding the value of %s: %w", key, err)
+	}
+
+	return out, nil
 }
 
 // onlyKeys returns the keys of data that names list, and the DT_Row keys

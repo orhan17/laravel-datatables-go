@@ -552,6 +552,9 @@ func (d *DataTable[T, Q]) filtering(ctx context.Context, q Q, req Request, cfg C
 		if cfg.Search.MultiTerm && !regex {
 			terms = terms[:0]
 			for term := range strings.SplitSeq(req.Search.Value, " ") {
+				if cfg.Search.MaxTerms > 0 && len(terms) == cfg.Search.MaxTerms {
+					break
+				}
 				if strings.TrimSpace(term) != "" {
 					terms = append(terms, term)
 				}
@@ -559,11 +562,13 @@ func (d *DataTable[T, Q]) filtering(ctx context.Context, q Q, req Request, cfg C
 		}
 		for _, term := range terms {
 			var clauses []clause[Q]
+			seen := map[string]bool{}
 			for _, column := range req.Columns {
 				if !column.Searchable {
 					continue
 				}
-				if c, ok := d.clause(column, term, regex, cfg); ok {
+				if c, ok := d.clause(column, term, regex, cfg); ok && !seen[c.key] {
+					seen[c.key] = true
 					clauses = append(clauses, c)
 				}
 			}
@@ -582,14 +587,16 @@ func (d *DataTable[T, Q]) filtering(ctx context.Context, q Q, req Request, cfg C
 		filtered = true
 	}
 
+	searched := map[string]bool{}
 	for _, column := range req.Columns {
 		if !column.Searchable || column.Search.Value == "" {
 			continue
 		}
 		c, ok := d.clause(column, column.Search.Value, column.Search.Regex && cfg.Search.Regex, cfg)
-		if !ok {
+		if !ok || searched[c.key] {
 			continue
 		}
+		searched[c.key] = true
 		if q, err = d.backend.where(ctx, q, []clause[Q]{c}, cfg); err != nil {
 			return q, false, err
 		}
@@ -604,14 +611,14 @@ func (d *DataTable[T, Q]) filtering(ctx context.Context, q Q, req Request, cfg C
 func (d *DataTable[T, Q]) clause(column Column, keyword string, regex bool, cfg Config) (clause[Q], bool) {
 	name := column.Key()
 	if fn, ok := d.columnFilters[name]; ok {
-		return clause[Q]{custom: func(q Q) Q { return fn(q, keyword) }}, true
+		return clause[Q]{key: "filter " + name, custom: func(q Q) Q { return fn(q, keyword) }}, true
 	}
 	resolved, ok := d.column(name, cfg)
 	if !ok {
 		return clause[Q]{}, false
 	}
 
-	return clause[Q]{column: resolved, keyword: keyword, regex: regex}, true
+	return clause[Q]{key: resolved, column: resolved, keyword: keyword, regex: regex}, true
 }
 
 // ordering applies the Order function, or else the sorts the request asks
@@ -659,15 +666,32 @@ func (d *DataTable[T, Q]) column(name string, cfg Config) (string, bool) {
 	if name == "" || slices.Contains(d.added, name) || slices.Contains(blacklist, name) {
 		return "", false
 	}
-	if d.declared != nil {
-		column, ok := d.declared[name]
-		return column, ok
+
+	column, ok := name, d.anyKey
+	switch declared, isDeclared := d.declared[name]; {
+	case d.declared != nil:
+		column, ok = declared, isDeclared
+	case under(name, d.removed) || (d.only != nil && !under(name, d.only)):
+		// A key the response hides can't be searched or sorted, or the
+		// filtered count would tell its values.
+		return "", false
+	default:
+		if derived, isDerived := d.derived[name]; isDerived {
+			column, ok = derived, true
+		}
 	}
-	if column, ok := d.derived[name]; ok {
-		return column, true
+	if !ok {
+		return "", false
 	}
 
-	return name, d.anyKey
+	// The blacklist also holds for the database column, so a declaration
+	// such as users.password or an alias of password can't reach it.
+	_, last, _ := strings.Cut(column, ".")
+	if slices.Contains(blacklist, column) || slices.Contains(blacklist, last) {
+		return "", false
+	}
+
+	return column, true
 }
 
 // extraValues computes the keys that With and WithQuery add.

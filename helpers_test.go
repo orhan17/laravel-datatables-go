@@ -5,6 +5,7 @@ import (
 	"database/sql/driver"
 	"fmt"
 	"net/url"
+	"os"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -14,6 +15,8 @@ import (
 	laravel "go.laravel.com"
 	"go.laravel.com/config"
 	"go.laravel.com/db"
+	"go.laravel.com/db/mysql"
+	"go.laravel.com/db/postgres"
 	"go.laravel.com/db/sqlite"
 	"go.laravel.com/laraveltest"
 	"go.laravel.com/routing"
@@ -91,9 +94,12 @@ func newApp(t testing.TB, h handler, with ...laraveltest.Option) *laraveltest.Cl
 func newAppWith(t testing.TB, pkg laravel.Package, h handler, with ...laraveltest.Option) *laraveltest.Client {
 	t.Helper()
 
-	path := filepath.Join(t.TempDir(), "database.sqlite")
+	url := "sqlite://" + filepath.Join(t.TempDir(), "database.sqlite")
+	if server := os.Getenv("DATATABLES_TEST_DATABASE_URL"); server != "" {
+		url = server
+	}
 	with = append([]laraveltest.Option{
-		laraveltest.Env(map[string]string{"DATABASE_URL": "sqlite://" + path}),
+		laraveltest.Env(map[string]string{"DATABASE_URL": url}),
 		laraveltest.RefreshDatabase,
 	}, with...)
 	var packages []laravel.Package
@@ -102,7 +108,7 @@ func newAppWith(t testing.TB, pkg laravel.Package, h handler, with ...laraveltes
 	}
 
 	return laraveltest.New(t, laravel.Options{
-		Drivers:    []db.Driver{sqlite.Driver},
+		Drivers:    []db.Driver{sqlite.Driver, postgres.Driver, mysql.Driver},
 		Packages:   packages,
 		Migrations: []db.Migration{{Name: "0001_01_01_000000_create_tables", Run: createTables}},
 		Routes: laravel.Routes{
@@ -128,6 +134,20 @@ func seedPosts(t testing.TB, client *laraveltest.Client, n int) {
 	if err := db.Table("posts").Insert(client.Context(), rows...); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// idOf returns the id of the row of table whose column holds value. On
+// PostgreSQL and MySQL, ids don't start at 1 in every test, since a rolled
+// back transaction keeps the ids it used.
+func idOf(t testing.TB, client *laraveltest.Client, table, column string, value any) int64 {
+	t.Helper()
+
+	id, err := db.Table(table).WhereEq(column, value).Value[int64](client.Context(), "id")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return id
 }
 
 func insert(t testing.TB, client *laraveltest.Client, table string, rows ...db.Values) {

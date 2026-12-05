@@ -60,13 +60,18 @@ type SearchConfig struct {
 	// on, because a regular expression from a browser can keep the database
 	// busy. Without it a regex search matches the value as text.
 	Regex bool
+	// MaxTerms caps the words of a global search that MultiTerm splits:
+	// the words past it are ignored, since each word searches every
+	// searchable column. Zero means no limit. DATATABLES_SEARCH_MAX_TERMS
+	// sets it, and it is 10 unless set.
+	MaxTerms int
 }
 
 // DefaultConfig returns the settings the package uses unless the environment
 // or code changes them.
 func DefaultConfig() Config {
 	return Config{
-		Search:      SearchConfig{Smart: true, MultiTerm: true, CaseInsensitive: true},
+		Search:      SearchConfig{Smart: true, MultiTerm: true, CaseInsensitive: true, MaxTerms: 10},
 		MaxLength:   1000,
 		IndexColumn: "DT_RowIndex",
 		Blacklist:   []string{"password", "remember_token"},
@@ -99,6 +104,7 @@ func (d *DataTables) Register(app *laravel.Registrar) error {
 		UseWildcards:    env.Bool("DATATABLES_SEARCH_USE_WILDCARDS", defaults.Search.UseWildcards),
 		StartsWith:      env.Bool("DATATABLES_SEARCH_STARTS_WITH", defaults.Search.StartsWith),
 		Regex:           env.Bool("DATATABLES_SEARCH_REGEX", defaults.Search.Regex),
+		MaxTerms:        env.Int("DATATABLES_SEARCH_MAX_TERMS", defaults.Search.MaxTerms),
 	}
 	cfg.MaxLength = env.Int("DATATABLES_MAX_LENGTH", defaults.MaxLength)
 	cfg.IndexColumn = env.String("DATATABLES_INDEX_COLUMN", defaults.IndexColumn)
@@ -108,6 +114,9 @@ func (d *DataTables) Register(app *laravel.Registrar) error {
 	}
 	if cfg.MaxLength < 0 {
 		return errors.New("datatables: the max length is negative: set DATATABLES_MAX_LENGTH to 0 for no limit, or to the most rows a page may have")
+	}
+	if cfg.Search.MaxTerms < 0 {
+		return errors.New("datatables: the max search terms is negative: set DATATABLES_SEARCH_MAX_TERMS to 0 for no limit, or to the most words a global search may use")
 	}
 	if cfg.IndexColumn == "" {
 		return errors.New("datatables: the index column is empty: set DATATABLES_INDEX_COLUMN or leave it unset for \"DT_RowIndex\"")

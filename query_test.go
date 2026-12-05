@@ -345,10 +345,11 @@ func TestDeclaredColumnsReplaceTheFields(t *testing.T) {
 			Make(r)
 	})
 	insert(t, client, "users", db.Values{"name": "Taylor", "email": "t"}, db.Values{"name": "Abigail", "email": "a"})
+	taylor, abigail := idOf(t, client, "users", "name", "Taylor"), idOf(t, client, "users", "name", "Abigail")
 	insert(t, client, "posts",
-		db.Values{"user_id": 1, "title": "one"},
-		db.Values{"user_id": 2, "title": "two"},
-		db.Values{"user_id": 1, "title": "three"},
+		db.Values{"user_id": taylor, "title": "one"},
+		db.Values{"user_id": abigail, "title": "two"},
+		db.Values{"user_id": taylor, "title": "three"},
 	)
 
 	res := get(t, client, with(params("title", "author", "id"), "search[value]", "tay", "order[0][column]", "0", "order[0][dir]", "desc"))

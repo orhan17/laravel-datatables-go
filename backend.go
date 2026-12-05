@@ -3,6 +3,7 @@ package datatables
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"regexp"
 	"slices"
@@ -30,6 +31,9 @@ type backend[T, Q any] interface {
 
 // clause searches a column for a keyword, or runs a FilterColumn function.
 type clause[Q any] struct {
+	// key tells clauses apart, so that a column a request lists twice is
+	// searched once.
+	key     string
 	column  string
 	keyword string
 	regex   bool
@@ -83,7 +87,10 @@ func (b sqlBackend[T, Q]) rows(ctx context.Context, q Q) ([]T, error) {
 }
 
 func (sqlBackend[T, Q]) where(ctx context.Context, q Q, clauses []clause[Q], cfg Config) (Q, error) {
-	dialect := db.From(ctx).Dialect()
+	dialect, err := dialectOf(ctx)
+	if err != nil {
+		return q, err
+	}
 
 	return q.WhereGroup(func(group Q) Q {
 		for _, c := range clauses {
@@ -99,7 +106,10 @@ func (sqlBackend[T, Q]) where(ctx context.Context, q Q, clauses []clause[Q], cfg
 }
 
 func (sqlBackend[T, Q]) order(ctx context.Context, q Q, sorts []sorting[Q], nullsLast bool, _ Config) (Q, error) {
-	dialect := db.From(ctx).Dialect()
+	dialect, err := dialectOf(ctx)
+	if err != nil {
+		return q, err
+	}
 	for _, s := range sorts {
 		if s.custom != nil {
 			q = s.custom(q)
@@ -109,6 +119,18 @@ func (sqlBackend[T, Q]) order(ctx context.Context, q Q, sorts []sorting[Q], null
 	}
 
 	return q, nil
+}
+
+// dialectOf returns the SQL dialect of ctx's connection, which the table's
+// search and sort SQL is written in.
+func dialectOf(ctx context.Context) (dialect db.Dialect, err error) {
+	defer func() {
+		if recover() != nil {
+			err = errors.New("datatables: ctx carries no database connection: pass the request, or conn.Context(ctx) for a query that runs on conn with On")
+		}
+	}()
+
+	return db.From(ctx).Dialect(), nil
 }
 
 // orderSQL returns the SQL that sorts by a column.

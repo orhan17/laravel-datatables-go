@@ -30,7 +30,7 @@ func TestAModelQuery(t *testing.T) {
 	res := get(t, client, with(params("title", "votes"), "search[value]", "post 3", "order[0][column]", "1", "order[0][dir]", "desc"))
 	assertCounts(t, res, 4, 1)
 	assertTitles(t, res, "Post 3")
-	if res.Data[0]["DT_RowId"] != float64(3) {
+	if res.Data[0]["DT_RowId"] != float64(idOf(t, client, "posts", "title", "Post 3")) {
 		t.Fatalf("got %v, want the row ID", res.Data[0])
 	}
 
