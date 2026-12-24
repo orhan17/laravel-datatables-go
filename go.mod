@@ -3,7 +3,7 @@ module github.com/orhan17/laravel-datatables-go
 go 1.27
 
 require (
-	go.laravel.com v0.3.0
+	go.laravel.com v0.5.0
 	modernc.org/sqlite v1.62.0
 )
 
