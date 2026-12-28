@@ -14,6 +14,10 @@ A port of [yajra/laravel-datatables](https://github.com/yajra/laravel-datatables
 
 > **Status:** early release (`v0.x`). The API may change before `v1.0.0`; breaking changes will be listed in the release notes.
 
+## Do you need this package?
+
+The author of the PHP package now has a Go port too: [yajra/laravel-datatables-go](https://github.com/yajra/laravel-datatables-go). It covers more, such as to-many relationships, SearchPanes, ColumnControl, CSV export and Editor, so look at it first. This package stays with the server side of the table: searching, sorting, paging and columns. The two have different APIs.
+
 ## Installation
 
 ```shell
